@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<monitor>
+    <name>UniversalPrometheusMonitor</name>
+    <type>managed</type>
+    <description>Universal Prometheus to AppDynamics Converter</description>
+    <monitor-run-task>
+        <execution-style>periodic</execution-style>
+        <execution-frequency-in-seconds>60</execution-frequency-in-seconds>
+        <name>Universal Prometheus Collection</name>
+        <type>executable</type>
+        <execution-timeout-in-secs>60</execution-timeout-in-secs>
+        <task-arguments>
+        </task-arguments>
+        <executable-task>
+            <type>file</type>
+            <file>UniversalPrometheusMonitor.sh</file>
+        </executable-task>
+    </monitor-run-task>
+</monitor>

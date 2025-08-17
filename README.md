@@ -31,7 +31,7 @@ Visit `http://localhost:8080/actuator/prometheus` to see Prometheus metrics.
 
 ```bash
 # Copy to AppDynamics Machine Agent
-sudo cp -r machine-agent-extension/* /opt/appdynamics/machine-agent/monitors/
+sudo cp -r monitors/* /opt/appdynamics/machine-agent/monitors/
 
 # Restart Machine Agent
 sudo systemctl restart machine-agent
