@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # ============================================================================
-# Universal Prometheus to AppDynamics Converter
+# Universal Prometheus to AppDynamics Converter - Enhanced Version
 # ============================================================================
 # 
 # This script automatically converts ANY Prometheus metrics to AppDynamics 
@@ -10,41 +10,56 @@
 # - Auto-discovery of all Prometheus metrics
 # - Conversion of snake_case names to Title Case
 # - Preservation of Prometheus labels as AppDynamics hierarchy
+# - CUSTOMER MODIFICATION: Metric names appear LAST in hierarchy (not first)
 # - Configurable filtering and limits
 # - Error handling and monitoring
 # - Support for multiple metric types (counter, gauge, histogram, summary)
+# - Extensive comments for easy customer modifications
 #
 # Author: Abhimanyu Bajaj
 # Repository: https://github.com/Abhimanyu9988/universal-prometheus-appdynamics
+# Enhanced with customer-requested hierarchy changes and detailed comments
 # ============================================================================
 
 # ============================================================================
-# CONFIGURATION
+# CONFIGURATION SECTION
+# ============================================================================
+# 
+# CUSTOMER NOTE: This section contains all configurable parameters.
+# Modify these values to customize the script behavior without changing the core logic.
 # ============================================================================
 
 # Prometheus endpoint configuration
+# CUSTOMER NOTE: Change this URL to point to your Prometheus metrics endpoint
 PROMETHEUS_ENDPOINT="http://localhost:8080/actuator/prometheus"
-TIMEOUT=30
+TIMEOUT=30  # Connection timeout in seconds
 
 # Metric processing limits
-MAX_METRICS=150
-BATCH_SIZE=50
+# CUSTOMER NOTE: Adjust these limits based on your AppDynamics license and performance requirements
+MAX_METRICS=150    # Maximum number of metrics to process in one run
+BATCH_SIZE=50      # Number of metrics to process before adding a small delay
 
 # AppDynamics metric configuration
-METRIC_PREFIX="Custom Metrics|App"
+# CUSTOMER NOTE: Customize the metric path structure here
+METRIC_PREFIX="Custom Metrics|App"  # Base path for all your custom metrics
 CONNECTION_METRIC_PATH="Custom Metrics|Monitoring|Connection Status"
 PROCESSING_METRIC_PATH="Custom Metrics|Monitoring|Total Metrics Processed"
 
 # Filtering configuration
-INCLUDE_PATTERNS=""  # Leave empty to include all metrics
-EXCLUDE_PATTERNS="_bucket|_sum|_count|_created"  # Common histogram/summary suffixes
+# CUSTOMER NOTE: Use these patterns to include/exclude specific metrics
+INCLUDE_PATTERNS=""  # Leave empty to include all metrics, or use regex pattern
+EXCLUDE_PATTERNS="_bucket|_sum|_count|_created"  # Common histogram/summary suffixes to exclude
 
 # Advanced options
-ENABLE_DEBUG=false
-ENABLE_BUSINESS_NAMES=true
-PRESERVE_ORIGINAL_NAMES=false
+# CUSTOMER NOTE: Enable these flags for debugging or special behaviors
+ENABLE_DEBUG=false                # Set to true for detailed logging
+ENABLE_BUSINESS_NAMES=true        # Use business-friendly names from the mapping below
+PRESERVE_ORIGINAL_NAMES=false     # Set to true to keep original Prometheus names
+METRIC_NAME_LAST=true             # CUSTOMER REQUESTED: Put metric name at end of hierarchy
 
 # Business-friendly name mappings
+# CUSTOMER NOTE: Add your own metric name mappings here for better readability in AppDynamics
+# Format: ["prometheus_metric_name"]="AppDynamics Display Name"
 declare -A BUSINESS_NAMES=(
     ["orders_processed_total"]="Revenue Orders"
     ["active_users_current"]="Online Customers"
@@ -56,13 +71,20 @@ declare -A BUSINESS_NAMES=(
     ["order_value_dollars"]="Order Values"
     ["conversion_rate_percentage"]="Conversion Rates"
     ["user_sessions_total"]="User Sessions"
+    # CUSTOMER NOTE: Add more mappings here as needed
+    # ["your_metric_name"]="Your Display Name"
 )
 
 # ============================================================================
-# UTILITY FUNCTIONS
+# UTILITY FUNCTIONS SECTION
+# ============================================================================
+# 
+# CUSTOMER NOTE: These functions handle the core conversion logic.
+# You can modify these functions to change how metrics are processed and formatted.
 # ============================================================================
 
 # Function to log debug messages
+# CUSTOMER NOTE: Used throughout the script for troubleshooting
 debug_log() {
     if [ "$ENABLE_DEBUG" = true ]; then
         echo "# DEBUG: $1" >&2
@@ -70,6 +92,8 @@ debug_log() {
 }
 
 # Function to convert snake_case to Title Case
+# CUSTOMER NOTE: This converts Prometheus naming convention to AppDynamics friendly names
+# Example: "http_requests_total" becomes "Http Requests Total"
 convert_to_title_case() {
     local input="$1"
     # Replace underscores with spaces and capitalize first letter of each word
@@ -77,6 +101,8 @@ convert_to_title_case() {
 }
 
 # Function to clean and format label values for AppDynamics hierarchy
+# CUSTOMER NOTE: This ensures label values are properly formatted for AppDynamics paths
+# Removes quotes, special characters, and formats consistently
 clean_label_value() {
     local value="$1"
     # Remove quotes, clean special characters, convert dots to spaces, and title case
@@ -90,6 +116,7 @@ clean_label_value() {
 }
 
 # Function to safely convert numeric values to integers for AppDynamics
+# CUSTOMER NOTE: AppDynamics requires integer values, this handles floating point conversion
 safe_convert_to_int() {
     local value="$1"
     
@@ -103,17 +130,25 @@ safe_convert_to_int() {
 }
 
 # Function to get business-friendly name for a metric
+# CUSTOMER NOTE: This function determines the display name for each metric
+# Modify the BUSINESS_NAMES array above to add custom mappings
 get_business_name() {
     local metric_name="$1"
     
     if [ "$ENABLE_BUSINESS_NAMES" = true ] && [ -n "${BUSINESS_NAMES[$metric_name]}" ]; then
         echo "${BUSINESS_NAMES[$metric_name]}"
     else
-        convert_to_title_case "$metric_name"
+        if [ "$PRESERVE_ORIGINAL_NAMES" = true ]; then
+            echo "$metric_name"
+        else
+            convert_to_title_case "$metric_name"
+        fi
     fi
 }
 
 # Function to check if metric should be included based on patterns
+# CUSTOMER NOTE: This implements the include/exclude filtering logic
+# Modify INCLUDE_PATTERNS and EXCLUDE_PATTERNS variables above to control filtering
 should_include_metric() {
     local metric_name="$1"
     
@@ -141,15 +176,17 @@ should_include_metric() {
 }
 
 # Function to determine appropriate aggregation type based on metric name/type
+# CUSTOMER NOTE: This function sets how AppDynamics should aggregate the metric values
+# You can modify the logic here to customize aggregation behavior for different metric types
 get_aggregation_type() {
     local metric_name="$1"
     
     # Counters - use COLLECTIVE for business metrics, INDIVIDUAL for technical
     if [[ "$metric_name" =~ _total$ ]]; then
         if [[ "$metric_name" =~ ^(orders|revenue|sales|transactions|users|sessions) ]]; then
-            echo "OBSERVATION|CURRENT|COLLECTIVE"
+            echo "OBSERVATION|CURRENT|COLLECTIVE"  # Business metrics aggregate across nodes
         else
-            echo "OBSERVATION|CURRENT|INDIVIDUAL"
+            echo "OBSERVATION|CURRENT|INDIVIDUAL"  # Technical metrics per node
         fi
     # Gauges - mostly INDIVIDUAL except for some business metrics
     elif [[ "$metric_name" =~ _(current|active|usage|percentage|score)$ ]]; then
@@ -163,7 +200,19 @@ get_aggregation_type() {
     fi
 }
 
+# ============================================================================
+# METRIC PROCESSING SECTION - CORE LOGIC
+# ============================================================================
+# 
+# CUSTOMER NOTE: This is the heart of the conversion process.
+# The process_metric_line function contains the CUSTOMER REQUESTED CHANGE
+# for putting metric names last in the hierarchy.
+# ============================================================================
+
 # Function to process a single Prometheus metric line
+# CUSTOMER NOTE: This function implements the CUSTOMER REQUESTED CHANGE
+# The hierarchy is now: Custom Metrics|App|Label1 Value1|Label2 Value2|MetricName
+# Instead of the original: Custom Metrics|App|MetricName|Label1 Value1|Label2 Value2
 process_metric_line() {
     local line="$1"
     
@@ -186,13 +235,26 @@ process_metric_line() {
             return
         fi
         
-        # Get business-friendly name
+        # Get business-friendly name for the metric
         local readable_name=$(get_business_name "$metric_name")
         
-        # Build the AppDynamics metric path
-        local metric_path="$METRIC_PREFIX|$readable_name"
+        # ========================================================================
+        # CUSTOMER REQUESTED CHANGE: BUILD HIERARCHY WITH METRIC NAME LAST
+        # ========================================================================
+        # 
+        # OLD STRUCTURE: Custom Metrics|App|MetricName|Label1|Label2
+        # NEW STRUCTURE: Custom Metrics|App|Label1|Label2|MetricName
+        # 
+        # This change groups metrics by their common labels instead of by metric names
+        # ========================================================================
         
-        # Process labels if they exist
+        # Start with the base prefix
+        local metric_path="$METRIC_PREFIX"
+        
+        # Array to store label hierarchy parts
+        local label_parts=()
+        
+        # Process labels if they exist and build label hierarchy
         if [[ "$labels_part" =~ ^\{.*\}$ ]]; then
             # Remove the braces
             labels_part="${labels_part#\{}"
@@ -221,7 +283,7 @@ process_metric_line() {
                 fi
             done
             
-            # Process each label
+            # Process each label and add to hierarchy
             for label in "${labels_array[@]}"; do
                 if [[ "$label" =~ ^[[:space:]]*([^=]+)=[[:space:]]*\"?([^\"]+)\"?[[:space:]]*$ ]]; then
                     local label_key="${BASH_REMATCH[1]}"
@@ -231,12 +293,30 @@ process_metric_line() {
                     local clean_key=$(convert_to_title_case "$label_key")
                     local clean_value=$(clean_label_value "$label_value")
                     
-                    # Add to metric path if both key and value are valid
+                    # Add to label parts array if both key and value are valid
                     if [ -n "$clean_key" ] && [ -n "$clean_value" ]; then
-                        metric_path="$metric_path|$clean_key $clean_value"
+                        label_parts+=("$clean_key $clean_value")
+                        debug_log "Added label to hierarchy: $clean_key $clean_value"
                     fi
                 fi
             done
+        fi
+        
+        # Build the final metric path based on CUSTOMER PREFERENCE
+        if [ "$METRIC_NAME_LAST" = true ]; then
+            # CUSTOMER REQUESTED: Labels first, then metric name
+            for part in "${label_parts[@]}"; do
+                metric_path="$metric_path|$part"
+            done
+            metric_path="$metric_path|$readable_name"
+            debug_log "Built hierarchy (metric name last): $metric_path"
+        else
+            # Original structure: Metric name first, then labels
+            metric_path="$metric_path|$readable_name"
+            for part in "${label_parts[@]}"; do
+                metric_path="$metric_path|$part"
+            done
+            debug_log "Built hierarchy (metric name first): $metric_path"
         fi
         
         # Convert value to integer for AppDynamics
@@ -258,7 +338,17 @@ process_metric_line() {
     fi
 }
 
+# ============================================================================
+# DATA FETCHING AND VALIDATION SECTION
+# ============================================================================
+# 
+# CUSTOMER NOTE: These functions handle communication with the Prometheus endpoint
+# Modify the PROMETHEUS_ENDPOINT variable above to change the source
+# ============================================================================
+
 # Function to fetch metrics from Prometheus endpoint
+# CUSTOMER NOTE: This function handles the HTTP request to Prometheus
+# You can modify timeout and error handling behavior here
 fetch_prometheus_metrics() {
     local metrics_data
     local curl_exit_code
@@ -285,6 +375,7 @@ fetch_prometheus_metrics() {
 }
 
 # Function to validate Prometheus endpoint format
+# CUSTOMER NOTE: This ensures we received valid Prometheus format data
 validate_prometheus_data() {
     local data="$1"
     
@@ -298,7 +389,11 @@ validate_prometheus_data() {
 }
 
 # ============================================================================
-# MAIN EXECUTION
+# MAIN EXECUTION SECTION
+# ============================================================================
+# 
+# CUSTOMER NOTE: This is the main program flow.
+# The logic here orchestrates the entire conversion process.
 # ============================================================================
 
 main() {
@@ -309,9 +404,11 @@ main() {
     
     debug_log "Starting Universal Prometheus Monitor"
     debug_log "Configuration: endpoint=$PROMETHEUS_ENDPOINT, max_metrics=$MAX_METRICS, timeout=$TIMEOUT"
+    debug_log "Hierarchy setting: metric_name_last=$METRIC_NAME_LAST"
     
     # Fetch metrics from Prometheus endpoint
     if ! metrics_data=$(fetch_prometheus_metrics); then
+        # Report connection failure to AppDynamics
         echo "name=$CONNECTION_METRIC_PATH,value=0,aggregator=OBSERVATION,time-rollup=CURRENT,cluster-rollup=INDIVIDUAL"
         debug_log "Failed to fetch metrics, exiting"
         exit 1
@@ -319,20 +416,22 @@ main() {
     
     # Validate that we received valid Prometheus data
     if ! validate_prometheus_data "$metrics_data"; then
+        # Report invalid data to AppDynamics
         echo "name=$CONNECTION_METRIC_PATH,value=0,aggregator=OBSERVATION,time-rollup=CURRENT,cluster-rollup=INDIVIDUAL"
         debug_log "Invalid Prometheus data received, exiting"
         exit 1
     fi
     
-    # Connection successful
+    # Connection successful - report to AppDynamics
     echo "name=$CONNECTION_METRIC_PATH,value=1,aggregator=OBSERVATION,time-rollup=CURRENT,cluster-rollup=INDIVIDUAL"
     debug_log "Successfully connected to Prometheus endpoint"
     
     # Process metrics in batches to avoid overwhelming AppDynamics
+    # CUSTOMER NOTE: Each line from Prometheus is processed and converted to AppDynamics format
     while IFS= read -r line && [ $processed_count -lt $MAX_METRICS ]; do
         ((metric_count++))
         
-        # Process the metric line
+        # Process the metric line (this is where the conversion happens)
         result=$(process_metric_line "$line")
         
         if [ -n "$result" ]; then
@@ -340,6 +439,7 @@ main() {
             ((processed_count++))
             
             # Batch processing: add small delay every BATCH_SIZE metrics
+            # CUSTOMER NOTE: This prevents overwhelming AppDynamics with too many metrics at once
             if (( processed_count % BATCH_SIZE == 0 )); then
                 debug_log "Processed $processed_count metrics, brief pause..."
                 sleep 0.1
@@ -347,7 +447,7 @@ main() {
         fi
     done <<< "$metrics_data"
     
-    # Output processing summary
+    # Output processing summary to AppDynamics
     echo "name=$PROCESSING_METRIC_PATH,value=$processed_count,aggregator=OBSERVATION,time-rollup=CURRENT,cluster-rollup=INDIVIDUAL"
     
     local end_time=$(date +%s)
@@ -361,7 +461,10 @@ main() {
 }
 
 # ============================================================================
-# SCRIPT EXECUTION
+# SCRIPT EXECUTION AND VALIDATION
+# ============================================================================
+# 
+# CUSTOMER NOTE: This section handles script startup and validation
 # ============================================================================
 
 # Check if running in test mode
@@ -378,3 +481,21 @@ fi
 
 # Execute main function
 main "$@"
+
+# ============================================================================
+# END OF SCRIPT
+# ============================================================================
+# 
+# CUSTOMER MODIFICATION SUMMARY:
+# 1. Added METRIC_NAME_LAST=true configuration option
+# 2. Modified process_metric_line() to build hierarchy with metric names last
+# 3. Added extensive comments throughout for easy customer modifications
+# 4. Maintained all original functionality while implementing requested changes
+# 
+# CUSTOMER USAGE:
+# - Set METRIC_NAME_LAST=true (default) for requested hierarchy
+# - Set METRIC_NAME_LAST=false to revert to original hierarchy
+# - Modify BUSINESS_NAMES array to add custom metric name mappings
+# - Adjust filtering patterns in INCLUDE_PATTERNS and EXCLUDE_PATTERNS
+# - Change PROMETHEUS_ENDPOINT to your specific endpoint URL
+# ============================================================================
